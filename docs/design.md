@@ -57,7 +57,7 @@ Defaults: search `--sort relevance --time all --limit 10`; sub `--sort hot
 --time week --limit 10`; read `--top 20 --depth 3 --max-chars 1500`.
 `--limit` is 1–100. Search and sub pages render only a few posts until
 scrolled, so lurk scrolls like a person: one screen at a time, a second apart,
-until it has `--limit` posts, the page stops adding any, or five screens are
+until it has `--limit` posts, two screens in a row add none, or five screens are
 done. They may still show fewer than `--limit`.
 
 `<target>` for `read` is any of: a full post URL (`www.`, `old.`, `new.`,
@@ -124,7 +124,8 @@ Unknown keys and bad values are errors that name the file and key.
 - **visible**: a normal window.
 - **background**: still headed (headless is blocked), but kept out of the
   way: the browser runs with `--class=lurk --window-position=-32000,-32000
-  --window-size=1280,900` and lurk asks CDP to minimize the window. On
+  --window-size=1280,900` and lurk does not minimize it (a minimized window is a hidden page, and Reddit
+  stops loading more posts on scroll; measured). On
   compositors that ignore both (Hyprland), the README gives a window rule
   that sends class `lurk` to a silent special workspace. `lurk login` is
   always visible, whatever the setting.
