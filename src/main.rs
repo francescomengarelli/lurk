@@ -5,6 +5,7 @@ mod context;
 mod format;
 #[allow(dead_code)] // used from task 7
 mod model;
+mod pace;
 mod reddit;
 mod target;
 
