@@ -31,11 +31,14 @@ pub fn wait_turn(
         .filter(|&ms| ms <= now_ms);
     let mut wake_ms = now_ms;
     if let Some(last_ms) = last_ms {
-        let remaining =
-            (Duration::from_millis(last_ms) + gap).saturating_sub(Duration::from_millis(now_ms));
+        // saturating: a huge `pace_seconds` must not overflow
+        let remaining = Duration::from_millis(last_ms)
+            .saturating_add(gap)
+            .saturating_sub(Duration::from_millis(now_ms));
         if !remaining.is_zero() {
             sleep(remaining);
-            wake_ms = now_ms + remaining.as_millis() as u64;
+            let remaining_ms = u64::try_from(remaining.as_millis()).unwrap_or(u64::MAX);
+            wake_ms = now_ms.saturating_add(remaining_ms);
         }
     }
     if let Some(dir) = file.parent() {
@@ -89,6 +92,13 @@ mod tests {
         let (slept, written) = run(Some(&(NOW_MS - 10_000).to_string()), 3);
         assert!(slept.is_empty());
         assert_eq!(written, NOW_MS.to_string());
+    }
+
+    #[test]
+    fn huge_gap_does_not_overflow() {
+        let (slept, written) = run(Some(&(NOW_MS - 1000).to_string()), u64::MAX);
+        assert_eq!(slept.len(), 1);
+        assert_eq!(written, u64::MAX.to_string());
     }
 
     #[test]
