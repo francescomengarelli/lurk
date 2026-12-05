@@ -43,7 +43,8 @@ pub fn age(t: Option<Timestamp>, now: Timestamp) -> String {
         60..3_600 => format!("{}m", secs / 60),
         3_600..86_400 => format!("{}h", secs / 3_600),
         _ if days < 30 => format!("{days}d"),
-        _ if days < 365 => format!("{}mo", days / 30),
+        // 360-364 days would be 12mo: cap it below a year
+        _ if days < 365 => format!("{}mo", (days / 30).min(11)),
         _ => format!("{}y", days / 365),
     }
 }
@@ -127,9 +128,10 @@ pub fn thread(t: &Thread, now: Timestamp) -> String {
         return out;
     }
     let shown = t.comments.len() as u64;
+    // the post page fallback knows no `more`: the post's own count is the total
+    let total = (shown + t.more).max(p.comments.unwrap_or(0));
     out.push_str(&format!(
-        "── comments (top {shown} of {}, by Reddit's order)\n",
-        shown + t.more
+        "── comments (top {shown} of {total}, by Reddit's order)\n"
     ));
     for c in &t.comments {
         comment(c, 0, now, &mut out);
@@ -169,6 +171,9 @@ mod tests {
         assert_eq!(age(ago(3 * 3_600), now()), "3h");
         assert_eq!(age(ago(2 * d), now()), "2d");
         assert_eq!(age(ago(45 * d), now()), "1mo");
+        assert_eq!(age(ago(359 * d), now()), "11mo");
+        assert_eq!(age(ago(364 * d), now()), "11mo", "never 12mo");
+        assert_eq!(age(ago(365 * d), now()), "1y");
         assert_eq!(age(ago(400 * d), now()), "1y");
         assert_eq!(age(None, now()), "?");
     }
@@ -197,6 +202,20 @@ mod tests {
         assert!(out.contains("\n… 7 more replies\n"));
         assert_eq!(out.matches("more replies").count(), 2);
         assert!(out.contains("── comments (top 4 of 11, by Reddit's order)\n[50↑] u/alice · "));
+    }
+
+    /// The post page fallback shows only what loaded, with no `more` count:
+    /// the header takes the post's own comment count when that is larger.
+    #[test]
+    fn comments_total_uses_the_post_count_when_larger() {
+        let mut t = trim(parse_thread(NESTED).unwrap(), 20, 3, 1500);
+        t.more = 0;
+        t.post.comments = Some(250);
+        assert!(thread(&t, now()).contains("── comments (top 4 of 250, by Reddit's order)\n"));
+        t.post.comments = Some(2);
+        assert!(thread(&t, now()).contains("── comments (top 4 of 4, by Reddit's order)\n"));
+        t.post.comments = None;
+        assert!(thread(&t, now()).contains("── comments (top 4 of 4, by Reddit's order)\n"));
     }
 
     #[test]
