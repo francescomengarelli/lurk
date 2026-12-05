@@ -167,7 +167,7 @@ impl Browser {
             page,
         };
         browser.goto(HOME, "reddit's home page")?;
-        browser.check_challenge()?;
+        in_step("reddit's home page", browser.check_challenge())?;
         Ok(browser)
     }
 
@@ -274,6 +274,17 @@ impl Browser {
         js: &str,
         limit: usize,
     ) -> Result<String> {
+        in_step(what, self.read_page_now(path, what, wait, js, limit))
+    }
+
+    fn read_page_now(
+        &self,
+        path: &str,
+        what: &str,
+        wait: &Wait,
+        js: &str,
+        limit: usize,
+    ) -> Result<String> {
         let start = Instant::now();
         self.goto(&format!("{HOME}{path}"), what)?;
         if self.eval::<u16>(NAV_STATUS_JS, FETCH)? == 404 {
@@ -321,6 +332,20 @@ impl Browser {
         }
         Ok(items)
     }
+}
+
+/// Names the step in an error, e.g. `i couldn't read the search page: the
+/// page didn't answer within 20 s`. `Challenge` and `NotFound` pass through
+/// unchanged: their messages are already the whole story and the commands
+/// look for them.
+fn in_step<T>(what: &str, r: Result<T>) -> Result<T> {
+    r.map_err(|e| {
+        if e.is::<Challenge>() || e.is::<NotFound>() {
+            e
+        } else {
+            e.context(format!("i couldn't read {what}"))
+        }
+    })
 }
 
 const SCROLL_WAIT: Duration = Duration::from_secs(1);
@@ -538,6 +563,27 @@ mod tests {
         assert_eq!(t.comments.len(), 2);
         assert_eq!(t.comments[0].replies[0].body, "reply");
         assert_eq!(t.comments[1].author, None);
+    }
+
+    #[test]
+    fn in_step_names_the_step_and_keeps_markers() {
+        let e = in_step::<()>(
+            "the search page",
+            Err(anyhow!("the page didn't answer within 20 s")),
+        )
+        .unwrap_err();
+        assert_eq!(
+            format!("{e:#}"),
+            "i couldn't read the search page: the page didn't answer within 20 s"
+        );
+
+        let e = in_step::<()>("the search page", Err(anyhow::Error::new(Challenge))).unwrap_err();
+        assert!(e.chain().any(|e| e.is::<Challenge>()));
+        assert!(e.is::<Challenge>());
+        assert_eq!(format!("{e:#}"), Challenge.to_string());
+
+        let e = in_step::<()>("the post page", Err(anyhow::Error::new(NotFound))).unwrap_err();
+        assert!(e.chain().any(|e| e.is::<NotFound>()));
     }
 
     #[test]
