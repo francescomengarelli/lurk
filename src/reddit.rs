@@ -10,10 +10,10 @@ use crate::cli::{SearchSort, SubSort, Time};
 pub trait Reddit {
     /// The body of a `.json` view.
     fn json(&mut self, path: &str) -> Result<String>;
-    /// The posts on a search page.
-    fn search_page(&mut self, path: &str) -> Result<String>;
-    /// The posts on a subreddit page.
-    fn listing_page(&mut self, path: &str) -> Result<String>;
+    /// The posts on a search page, scrolling for up to `limit` of them.
+    fn search_page(&mut self, path: &str, limit: usize) -> Result<String>;
+    /// The posts on a subreddit page, scrolling for up to `limit` of them.
+    fn listing_page(&mut self, path: &str, limit: usize) -> Result<String>;
     /// A post page read into thread JSON.
     fn thread_page(&mut self, path: &str) -> Result<String>;
 }
@@ -159,10 +159,10 @@ mod tests {
             self.asked.push(path.to_string());
             (self.json)()
         }
-        fn search_page(&mut self, path: &str) -> Result<String> {
+        fn search_page(&mut self, path: &str, _limit: usize) -> Result<String> {
             Ok(format!("page:{path}"))
         }
-        fn listing_page(&mut self, path: &str) -> Result<String> {
+        fn listing_page(&mut self, path: &str, _limit: usize) -> Result<String> {
             Ok(format!("page:{path}"))
         }
         fn thread_page(&mut self, path: &str) -> Result<String> {

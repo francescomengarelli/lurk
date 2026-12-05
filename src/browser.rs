@@ -232,23 +232,23 @@ impl Reddit for Browser {
         }
     }
 
-    fn search_page(&mut self, path: &str) -> Result<String> {
+    fn search_page(&mut self, path: &str, limit: usize) -> Result<String> {
         let title = r#"a[data-testid="post-title"]"#;
         let wait = Wait {
             ready: title,
             count: title,
             empty: "couldn.t find any results|no results",
         };
-        self.read_page(path, "the search page", &wait, SEARCH_JS)
+        self.read_page(path, "the search page", &wait, SEARCH_JS, limit)
     }
 
-    fn listing_page(&mut self, path: &str) -> Result<String> {
+    fn listing_page(&mut self, path: &str, limit: usize) -> Result<String> {
         let wait = Wait {
             ready: "shreddit-post",
             count: "shreddit-post",
             empty: "doesn.t have any posts|community not found",
         };
-        self.read_page(path, "the subreddit page", &wait, SUB_JS)
+        self.read_page(path, "the subreddit page", &wait, SUB_JS, limit)
     }
 
     fn thread_page(&mut self, path: &str) -> Result<String> {
@@ -257,14 +257,23 @@ impl Reddit for Browser {
             count: "shreddit-post, shreddit-comment",
             empty: "",
         };
-        self.read_page(path, "the post page", &wait, THREAD_JS)
+        self.read_page(path, "the post page", &wait, THREAD_JS, 0)
     }
 }
 
 impl Browser {
     /// Loads `path`, waits up to 30 s for it to be ready (see `Wait`), then
-    /// runs `js` in the page and returns the JSON string it builds.
-    fn read_page(&self, path: &str, what: &str, wait: &Wait, js: &str) -> Result<String> {
+    /// runs `js` in the page and returns the JSON string it builds. While
+    /// that has fewer than `limit` items, scrolls down a screen and reads
+    /// again, like a person would (see `should_scroll`).
+    fn read_page(
+        &self,
+        path: &str,
+        what: &str,
+        wait: &Wait,
+        js: &str,
+        limit: usize,
+    ) -> Result<String> {
         let start = Instant::now();
         self.goto(&format!("{HOME}{path}"), what)?;
         if self.eval::<u16>(NAV_STATUS_JS, FETCH)? == 404 {
@@ -298,8 +307,34 @@ impl Browser {
             self.block_on(async { tokio::time::sleep(Duration::from_millis(250)).await });
         }
         self.check_challenge()?;
-        self.eval(js, FETCH)
+        let mut items: String = self.eval(js, FETCH)?;
+        let (mut count, mut last, mut steps) = (item_count(&items), 0, 0);
+        while should_scroll(count, last, limit, steps) {
+            self.eval::<bool>(
+                "() => { window.scrollBy(0, window.innerHeight); return true; }",
+                FETCH,
+            )?;
+            self.block_on(async { tokio::time::sleep(SCROLL_WAIT).await });
+            self.check_challenge()?;
+            items = self.eval(js, FETCH)?;
+            (last, count, steps) = (count, item_count(&items), steps + 1);
+        }
+        Ok(items)
     }
+}
+
+const SCROLL_WAIT: Duration = Duration::from_secs(1);
+const SCROLL_STEPS: usize = 5;
+
+/// Scroll again while there are fewer than `limit` items, the last scroll
+/// brought more (or there was none yet), and fewer than 5 scrolls are done.
+fn should_scroll(count: usize, last: usize, limit: usize, steps: usize) -> bool {
+    count < limit && steps < SCROLL_STEPS && (steps == 0 || count > last)
+}
+
+/// The length of the JSON array a page script returned.
+fn item_count(items: &str) -> usize {
+    serde_json::from_str::<Vec<serde_json::Value>>(items).map_or(0, |v| v.len())
 }
 
 impl Drop for Browser {
@@ -506,6 +541,18 @@ mod tests {
     }
 
     #[test]
+    fn scroll_stop_rule() {
+        assert!(should_scroll(3, 0, 10, 0));
+        assert!(should_scroll(6, 3, 10, 1));
+        assert!(!should_scroll(10, 6, 10, 2), "reached the limit");
+        assert!(!should_scroll(6, 6, 10, 2), "stopped growing");
+        assert!(!should_scroll(8, 7, 10, 5), "five scrolls done");
+        assert!(!should_scroll(0, 0, 0, 0), "no limit asked");
+        assert_eq!(item_count("[1,2]"), 2);
+        assert_eq!(item_count("null"), 0);
+    }
+
+    #[test]
     fn me_name_reads_name() {
         assert_eq!(me_name(r#"{"name":"bob"}"#).as_deref(), Some("bob"));
         assert_eq!(
@@ -527,16 +574,10 @@ mod live {
     use crate::cli::{SearchSort, SubSort, Time};
     use crate::config::Paths;
     use crate::model::{parse_search_items, parse_thread};
-    use crate::reddit::{
-        listing_page_path, search_page_path, thread, thread_page_path, thread_path,
-    };
+    use crate::reddit::{listing_page_path, search_page_path, thread};
 
-    const ATTRS_JS: &str = r#"() => {
-  const names = (el) => el ? [...el.attributes].map((a) => `${a.name}=${a.value.slice(0, 60)}`) : null;
-  const c = document.querySelector('shreddit-comment');
-  const slots = c ? [...c.querySelectorAll('[slot]')].slice(0, 12).map((e) => e.tagName + ':' + e.getAttribute('slot')) : null;
-  return JSON.stringify({ post: names(document.querySelector('shreddit-post')), comment: names(c), slots });
-}"#;
+    const VIEWPORT_JS: &str =
+        "() => `${innerWidth}x${innerHeight} (window ${outerWidth}x${outerHeight})`";
 
     #[test]
     #[ignore]
@@ -560,40 +601,36 @@ mod live {
         };
         let mut b = Browser::open(&ctx, window).unwrap();
 
-        match b.json(&thread_path("1sly75z", 3)) {
-            Ok(_) => println!("thread .json: 200"),
-            Err(e) => println!("thread .json: {e:#}"),
-        }
         let t = parse_thread(&thread(&mut b, "1sly75z", 3).unwrap()).unwrap();
         println!(
-            "thread via reddit::thread: {:?}, {} top comments",
+            "thread: {:?}, {} top comments",
             t.post.title,
             t.comments.len()
         );
-        let page = b.thread_page(&thread_page_path("1sly75z")).unwrap();
-        println!(
-            "thread page attrs: {}",
-            b.eval::<String>(ATTRS_JS, FETCH).unwrap()
-        );
-        let tp = parse_thread(&page).unwrap();
-        println!("thread page: post {:?}", tp.post);
-        println!(
-            "thread page: {} top comments, first {:?}",
-            tp.comments.len(),
-            tp.comments.first()
-        );
-        assert_eq!(tp.post.title, "Firecrawl Reviews?");
 
-        let items = b
-            .listing_page(&listing_page_path("LocalLLaMA", SubSort::Hot, Time::Week))
-            .unwrap();
-        println!("sub attrs: {}", b.eval::<String>(ATTRS_JS, FETCH).unwrap());
-        let posts = parse_search_items(&items).unwrap();
-        println!("sub: {} posts, first {:?}", posts.len(), posts.first());
+        let sub = listing_page_path("LocalLLaMA", SubSort::Hot, Time::Week);
+        let started = Instant::now();
+        let subs = parse_search_items(&b.listing_page(&sub, 10).unwrap()).unwrap();
+        println!(
+            "sub: {} posts in {:?}, tenth {:?}",
+            subs.len(),
+            started.elapsed(),
+            subs.get(9)
+        );
+        println!(
+            "viewport: {}",
+            b.eval::<String>(VIEWPORT_JS, FETCH).unwrap()
+        );
 
         let path = search_page_path("firecrawl", None, SearchSort::Relevance, Time::All);
-        let posts = parse_search_items(&b.search_page(&path).unwrap()).unwrap();
-        println!("search: {} items, first {:?}", posts.len(), posts.first());
+        let started = Instant::now();
+        let posts = parse_search_items(&b.search_page(&path, 10).unwrap()).unwrap();
+        println!(
+            "search: {} items in {:?}, last {:?}",
+            posts.len(),
+            started.elapsed(),
+            posts.last()
+        );
 
         match b.json("/api/me.json") {
             Ok(body) => println!(
@@ -603,6 +640,7 @@ mod live {
             ),
             Err(e) => println!("me: {e:#}"),
         }
+        assert!(subs.len() >= 10);
         assert!(!posts.is_empty());
     }
 }
