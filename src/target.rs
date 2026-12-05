@@ -38,7 +38,13 @@ fn id_from_link(s: &str) -> Option<String> {
         path
     };
     let path = path.split(['?', '#']).next().unwrap_or(path);
-    let mut segments = path.split('/');
+    let mut segments = path.split('/').filter(|s| !s.is_empty());
+    let mut rest = segments.clone();
+    // skip `r/<sub>` so a subreddit named "comments" isn't mistaken for the marker
+    if rest.next().is_some_and(|s| s.eq_ignore_ascii_case("r")) {
+        rest.next();
+        segments = rest;
+    }
     segments.find(|s| s.eq_ignore_ascii_case("comments"))?;
     bare_id(segments.next()?)
 }
@@ -72,6 +78,16 @@ mod tests {
             "t3_1sly75z",
             "1SLY75Z",
             " 1sly75z ",
+        ] {
+            assert_eq!(post_id(input).unwrap(), "1sly75z", "{input}");
+        }
+    }
+
+    #[test]
+    fn post_id_ignores_subreddit_named_comments() {
+        for input in [
+            "https://www.reddit.com/r/comments/comments/1sly75z/title",
+            "/r/comments/comments/1sly75z",
         ] {
             assert_eq!(post_id(input).unwrap(), "1sly75z", "{input}");
         }
