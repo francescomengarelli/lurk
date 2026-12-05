@@ -39,8 +39,10 @@ fn real_main(cli: Cli) -> Result<()> {
     }
     let ctx = Context::load(cli.config)?;
     let now = Timestamp::now();
-    // inputs are checked before the browser opens: bad input never launches one
-    match cli.command {
+    // inputs are checked before the browser opens: bad input never launches one;
+    // the browser is dropped (closed) before printing, so a failed print under
+    // panic = "abort" can't leave Chromium running
+    let out = match cli.command {
         Commands::Search {
             query,
             sub,
@@ -51,16 +53,7 @@ fn real_main(cli: Cli) -> Result<()> {
         } => {
             let sub = sub.as_deref().map(target::subreddit).transpose()?;
             let mut b = browser::Browser::open(&ctx, ctx.config.window)?;
-            print(&commands::search::run(
-                &mut b,
-                &query,
-                sub.as_deref(),
-                sort,
-                time,
-                limit,
-                json,
-                now,
-            )?);
+            commands::search::run(&mut b, &query, sub.as_deref(), sort, time, limit, json, now)?
         }
         Commands::Read {
             target,
@@ -71,9 +64,7 @@ fn real_main(cli: Cli) -> Result<()> {
         } => {
             target::post_id(&target)?;
             let mut b = browser::Browser::open(&ctx, ctx.config.window)?;
-            print(&commands::read::run(
-                &mut b, &target, top, depth, max_chars, json, now,
-            )?);
+            commands::read::run(&mut b, &target, top, depth, max_chars, json, now)?
         }
         Commands::Sub {
             name,
@@ -84,13 +75,12 @@ fn real_main(cli: Cli) -> Result<()> {
         } => {
             let name = target::subreddit(&name)?;
             let mut b = browser::Browser::open(&ctx, ctx.config.window)?;
-            print(&commands::sub::run(
-                &mut b, &name, sort, time, limit, json, now,
-            )?);
+            commands::sub::run(&mut b, &name, sort, time, limit, json, now)?
         }
-        Commands::Login => commands::login::run(&ctx)?,
+        Commands::Login => return commands::login::run(&ctx),
         // handled above
-        Commands::SelfUpgrade => {}
-    }
+        Commands::SelfUpgrade => return Ok(()),
+    };
+    print(&out);
     Ok(())
 }
