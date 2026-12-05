@@ -7,7 +7,7 @@ description: Read and search Reddit with the lurk command line tool, which drive
 
 Use `lurk` for anything on Reddit. Web search and fetch tools are blocked by Reddit, so don't try them for reddit.com links or Reddit content.
 
-If `lurk` isn't installed, install it with:
+If `lurk` isn't installed, ask the person whether to install it, and only once they agree run:
 
 ```sh
 curl -fsSL https://get.mengarelli.eu/lurk | sh
@@ -28,6 +28,7 @@ Each search or sub result is one line (votes, comments, subreddit, age, title) f
 - The defaults are tuned to fit in context. Raise `--limit` (search, sub) or `--top`, `--depth` and `--max-chars` (read) only when the answer needs more.
 - Use `--json` only when you need to process the output with code.
 - A handful of commands per question is plenty. Don't loop over many threads: lurk spaces its requests on purpose and is not for crawling.
+- Run lurk commands one at a time, never in parallel: they share one browser profile. If lurk says the profile is open in another browser, wait for the other lurk command to finish, then run it again.
 
 ## When Reddit asks for a check
 
