@@ -156,7 +156,8 @@ mv "$CARGO_PATH" "$CARGO_BAK_PATH"
 mv "$CARGO_TMP_PATH" "$CARGO_PATH"
 
 # update plugin.json: the plugin version follows the binary's
-PLUGIN_VERSION_RE='^\([[:space:]]*"version"[[:space:]]*:[[:space:]]*\)"[^"]*"'
+# only the top-level key: two-space indent in the pretty-printed plugin.json
+PLUGIN_VERSION_RE='^\(  "version"[[:space:]]*:[[:space:]]*\)"[^"]*"'
 if ! grep -q "$PLUGIN_VERSION_RE" "$PLUGIN_PATH"; then
     perror "no \"version\" line found in plugin.json"
     exit 1
