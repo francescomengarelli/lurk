@@ -39,7 +39,7 @@ elements and the search results from the rendered page.
   patches, no fingerprint spoofing, no proxies. When Reddit challenges, lurk
   stops and tells the person to run `lurk login` and solve it themselves.
 - **No volume.** A human pace: requests are spaced (see Pace), commands fetch
-  one or two documents each, no crawling, no pagination loops.
+  a few documents each, no crawling, no pagination loops.
 - No writing: no posting, voting or commenting.
 - No headless mode: it doesn't work (table above).
 
@@ -55,8 +55,10 @@ lurk self-upgrade
 
 Defaults: search `--sort relevance --time all --limit 10`; sub `--sort hot
 --time week --limit 10`; read `--top 20 --depth 3 --max-chars 1500`.
-`--limit` is 1–100; search and sub show what one page renders, which may be
-fewer than `--limit`.
+`--limit` is 1–100. Search and sub pages render only a few posts until
+scrolled, so lurk scrolls like a person: one screen at a time, a second apart,
+until it has `--limit` posts, the page stops adding any, or five screens are
+done. They may still show fewer than `--limit`.
 
 `<target>` for `read` is any of: a full post URL (`www.`, `old.`, `new.`,
 `np.`, or no subdomain; with or without trailing slash, query string or
@@ -140,7 +142,9 @@ Before opening the browser, every command that talks to Reddit reads
 `~/.local/state/lurk/last-request` (a Unix timestamp in milliseconds), sleeps
 until `pace_seconds` have passed since it, then writes the new time. A
 missing or garbled file, or a time in the future, means "no wait". Within
-one command the two requests (home page, then the document) are not spaced.
+one command the requests are not spaced: the home page, then the document
+(for `read`, the thread `.json` and, if that is refused, the post page; for
+`search` and `sub`, the page plus whatever its scrolling loads).
 Concurrent lurk runs are not coordinated beyond the profile lock.
 
 ## Failures
