@@ -58,7 +58,8 @@ Defaults: search `--sort relevance --time all --limit 10`; sub `--sort hot
 `--limit` is 1–100. Search and sub pages render only a few posts until
 scrolled, so lurk scrolls like a person: one screen at a time, a second apart,
 until it has `--limit` posts, two screens in a row add none, or five screens are
-done. They may still show fewer than `--limit`.
+done. They may still show fewer than `--limit`. A page that shows its
+no-results message is read once and not scrolled.
 
 `<target>` for `read` is any of: a full post URL (`www.`, `old.`, `new.`,
 `np.`, or no subdomain; with or without trailing slash, query string or
@@ -79,7 +80,7 @@ accepts. lurk fetches `/comments/<id>.json`; if Reddit answers 403, it loads
 ```
 
 Unknown numbers print as `?`. Ages: `<60s` → `now`, then `Nm`, `Nh`, `Nd`
-(< 30 days), `Nmo` (< 12 months), `Ny`.
+(< 30 days), `Nmo` (< 365 days, at most `11mo`), `Ny`.
 
 `read`:
 
@@ -97,6 +98,10 @@ https://www.reddit.com/r/ClaudeCode/comments/1sly75z/firecrawl_reviews/
     reply text, indented two spaces per level
   … 4 more replies
 ```
+
+The header's total is the larger of the comments shown plus Reddit's `more`
+count and the post's own comment count (a post page read as the fallback has
+no `more` count).
 
 Body text is trimmed of trailing whitespace, blank-line runs collapse to one,
 and any body longer than `--max-chars` is cut at a char boundary with ` […]`.
@@ -130,6 +135,12 @@ Unknown keys and bad values are errors that name the file and key.
   that sends class `lurk` to a silent special workspace. `lurk login` is
   always visible, whatever the setting.
 
+`lurk login` starts Chrome itself rather than through `chromiumoxide`, so it
+passes `--password-store=basic --use-mock-keychain --no-first-run`: the
+cookie-storage and first-run flags `chromiumoxide` passes by default (lurk
+passes the same list on its own runs too). Without them Chrome would encrypt
+the login cookies with the OS keyring and later runs couldn't read them.
+
 Chrome discovery when `chrome` is unset, first hit wins: the newest
 `~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome`, then `chromium`,
 `chromium-browser`, `google-chrome-stable`, `google-chrome` on `PATH`, then
@@ -139,14 +150,16 @@ that says to install Chromium or set `chrome`.
 
 ## Pace
 
-Before opening the browser, every command that talks to Reddit reads
+Before opening the browser (and after finding Chrome), every command that
+talks to Reddit reads
 `~/.local/state/lurk/last-request` (a Unix timestamp in milliseconds), sleeps
 until `pace_seconds` have passed since it, then writes the new time. A
 missing or garbled file, or a time in the future, means "no wait". Within
 one command the requests are not spaced: the home page, then the document
 (for `read`, the thread `.json` and, if that is refused, the post page; for
 `search` and `sub`, the page plus whatever its scrolling loads).
-Concurrent lurk runs are not coordinated beyond the profile lock.
+Concurrent lurk runs are not coordinated beyond the profile lock, which is
+checked after the wait, right before launching.
 
 ## Failures
 
@@ -158,11 +171,12 @@ Exit codes: `0` ok, `1` any error, `3` Reddit is challenging or blocking.
   above). Message:
   `lurk: reddit wants to check you're human. run \`lurk login\`, solve it in the window, then close the window.`
 - **Profile in use**: Chromium's `SingletonLock` in the profile points at a
-  live process: `lurk: the profile is open in another browser (pid N). close it and try again.`
+  live process (`/proc/<pid>` on Linux, `kill -0 <pid>` elsewhere): `lurk: the profile is open in another browser (pid N). close it and try again.`
 - **No profile yet**: the profile folder doesn't exist:
   `lurk: you're not logged in yet. run \`lurk login\` first.`
 - **Not found**: thread `.json` or post page 404 → `lurk: reddit has no post <id>.`;
-  subreddit page 404 → `lurk: there's no r/<name>.`
+  subreddit page 404, or one that says `community not found` (Reddit
+  answers 200) → `lurk: there's no r/<name>.`
 - **Timeouts**: page load 30 s, each fetch 20 s, whole command 90 s;
   message names the step that timed out.
 - Error voice everywhere: lowercase, first person ("i couldn't …").
@@ -174,17 +188,19 @@ Launches Chrome visible on the profile (creating it if missing) at
 `log in to reddit in the window (solve any check), then close the window.`,
 and waits for the browser process to exit. Then it opens the profile again in
 the configured window mode, loads `https://www.reddit.com/` and fetches
-`/api/me.json` (measured: 200, the name under `data.name`): a name →
-`logged in as u/<name>.`; any other non-challenge answer →
-`reddit loads fine, but i couldn't tell who's logged in.`; a challenge → the
-challenge error.
+`/api/me.json` (measured: 200, the name under `data.name`), closes the browser
+and reports: a name → `logged in as u/<name>.`; an answer without a name →
+`lurk: i don't think you're logged in: reddit didn't say who you are. run \`lurk login\` again and log in in the window.`
+(exit 1); a challenge → the challenge error; any other failure (a timeout, an
+unexpected status) → that error, after `lurk: i couldn't tell who's logged in: `.
 
 ## Agents
 
 A Claude plugin ships a `lurk` skill (provider-agnostic, Agent Skills spec)
 saying: for anything on Reddit use `lurk`, never web search or fetch; how to
 read the output; exit code 3 means ask the person to run `lurk login`; keep
-to a few commands per question.
+to a few commands per question, one at a time (they share one profile); ask
+the person before installing lurk.
 
 ## Distribution
 
