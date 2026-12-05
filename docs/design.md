@@ -15,11 +15,14 @@ Measured on 2026-12-05 from a home connection:
 | Headed Chromium, logged in, page `https://www.reddit.com/` loaded first | thread and subreddit `.json`: **200**; `search.json`: 403 |
 | Same, search page `https://www.reddit.com/search/?q=…&type=posts` | **renders results** |
 | Same, but only `robots.txt` loaded first | `.json`: 403 |
+| Same profile, several subreddit listing `.json` in a row | first 200, then 403 with HTML; minutes later every listing `.json` 403 while pages still render |
 
 So lurk drives a **headed** Chromium on a persistent profile that the person
-logged into by hand. Threads and subreddit listings come from Reddit's own
-`.json` views fetched from inside the page; search comes from the search page
-itself.
+logged into by hand. Threads come from Reddit's own `.json` view fetched from
+inside the page, falling back to the post page when that view answers 403.
+Subreddit listings and search come from the pages themselves (subreddit
+listing `.json` is throttled and unreliable): lurk reads the `shreddit-post`
+elements and the search results from the rendered page.
 
 ## Goals
 
@@ -52,14 +55,17 @@ lurk self-upgrade
 
 Defaults: search `--sort relevance --time all --limit 10`; sub `--sort hot
 --time week --limit 10`; read `--top 20 --depth 3 --max-chars 1500`.
-`--limit` is 1–100 (Reddit's page size); search shows what one results page
-renders, which may be fewer than `--limit`.
+`--limit` is 1–100; search and sub show what one page renders, which may be
+fewer than `--limit`.
 
 `<target>` for `read` is any of: a full post URL (`www.`, `old.`, `new.`,
 `np.`, or no subdomain; with or without trailing slash, query string or
 fragment), a path `/r/<sub>/comments/<id>/…`, or a bare post id (`1sly75z`,
 optionally `t3_` prefixed). Anything else is an error that says what lurk
-accepts. lurk fetches `/comments/<id>.json`.
+accepts. lurk fetches `/comments/<id>.json`; if Reddit answers 403, it loads
+`https://www.reddit.com/comments/<id>/` and reads the post and its
+`shreddit-comment` elements instead. `sub` loads `/r/<name>/<sort>/` (with
+`?t=<time>` for top).
 
 ### Output
 
@@ -141,16 +147,17 @@ Concurrent lurk runs are not coordinated beyond the profile lock.
 
 Exit codes: `0` ok, `1` any error, `3` Reddit is challenging or blocking.
 
-- **Challenge or block** (exit 3): page title contains `Prove your humanity`,
-  or body text contains `blocked by network security`, or a `.json` fetch
-  returns 403 with an HTML body. Message:
+- **Challenge or block** (exit 3): a loaded page's title contains
+  `Prove your humanity`, or its body text contains `blocked by network
+  security`. A `.json` 403 on its own is not a challenge (see the table
+  above). Message:
   `lurk: reddit wants to check you're human. run \`lurk login\`, solve it in the window, then close the window.`
 - **Profile in use**: Chromium's `SingletonLock` in the profile points at a
   live process: `lurk: the profile is open in another browser (pid N). close it and try again.`
 - **No profile yet**: the profile folder doesn't exist:
   `lurk: you're not logged in yet. run \`lurk login\` first.`
-- **Not found**: thread `.json` 404 → `lurk: reddit has no post <id>.`;
-  subreddit 404 / redirect to search → `lurk: there's no r/<name>.`
+- **Not found**: thread `.json` or post page 404 → `lurk: reddit has no post <id>.`;
+  subreddit page 404 → `lurk: there's no r/<name>.`
 - **Timeouts**: page load 30 s, each fetch 20 s, whole command 90 s;
   message names the step that timed out.
 - Error voice everywhere: lowercase, first person ("i couldn't …").
@@ -162,11 +169,10 @@ Launches Chrome visible on the profile (creating it if missing) at
 `log in to reddit in the window (solve any check), then close the window.`,
 and waits for the browser process to exit. Then it opens the profile again in
 the configured window mode, loads `https://www.reddit.com/` and fetches
-`/api/me.json`: 200 with a `name` → `logged in as u/<name>.`; any other
-non-challenge answer → `reddit loads fine, but i couldn't tell who's logged in.`;
-a challenge → the challenge error. (`/api/me.json` is untested; if it is
-403 like `search.json`, read the name from the page instead and update this
-paragraph.)
+`/api/me.json` (measured: 200, the name under `data.name`): a name →
+`logged in as u/<name>.`; any other non-challenge answer →
+`reddit loads fine, but i couldn't tell who's logged in.`; a challenge → the
+challenge error.
 
 ## Agents
 
