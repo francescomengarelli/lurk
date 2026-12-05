@@ -4,11 +4,12 @@ cleanup() {
     # only on failure
     if [ $? -ne 0 ]; then
         [ -f "$CARGO_BAK_PATH" ] && mv "$CARGO_BAK_PATH" "$CARGO_PATH"
+        [ -f "$PLUGIN_BAK_PATH" ] && mv "$PLUGIN_BAK_PATH" "$PLUGIN_PATH"
     else
-        rm -f "$CARGO_BAK_PATH" || true
+        rm -f "$CARGO_BAK_PATH" "$PLUGIN_BAK_PATH" || true
     fi
 
-    rm -f "$CARGO_TMP_PATH" || true
+    rm -f "$CARGO_TMP_PATH" "$PLUGIN_TMP_PATH" || true
     rm -f "$CMD_LOG_PATH" || true
 }
 
@@ -57,6 +58,9 @@ CARGO_LOCK_PATH="$REPO_ROOT/Cargo.lock"
 CARGO_PATH="$REPO_ROOT/Cargo.toml"
 CARGO_TMP_PATH="$CARGO_PATH.bump.tmp"
 CARGO_BAK_PATH="$CARGO_PATH.bak"
+PLUGIN_PATH="$REPO_ROOT/plugins/claude/.claude-plugin/plugin.json"
+PLUGIN_TMP_PATH="$PLUGIN_PATH.bump.tmp"
+PLUGIN_BAK_PATH="$PLUGIN_PATH.bak"
 CMD_LOG_PATH="$REPO_ROOT/bump_cmd.log"
 
 
@@ -85,6 +89,11 @@ STATUS=$(git status "$REPO_ROOT" --porcelain)
 
 if [ -n "$STATUS" ]; then
     perror "commit all changes before bumping the version"
+    exit 1
+fi
+
+if [ ! -f "$PLUGIN_PATH" ]; then
+    perror "plugin.json not found at %s" "$PLUGIN_PATH"
     exit 1
 fi
 
@@ -146,10 +155,19 @@ sed "/\[package\]/,/^\[.*/s/^$OLD/$NEW/" "$CARGO_PATH" > "$CARGO_TMP_PATH"
 mv "$CARGO_PATH" "$CARGO_BAK_PATH"
 mv "$CARGO_TMP_PATH" "$CARGO_PATH"
 
+# update plugin.json: the plugin version follows the binary's
+PLUGIN_VERSION_RE='^\([[:space:]]*"version"[[:space:]]*:[[:space:]]*\)"[^"]*"'
+if ! grep -q "$PLUGIN_VERSION_RE" "$PLUGIN_PATH"; then
+    perror "no \"version\" line found in plugin.json"
+    exit 1
+fi
+sed "s/$PLUGIN_VERSION_RE/\1\"$BUMPED\"/" "$PLUGIN_PATH" > "$PLUGIN_TMP_PATH"
+cp "$PLUGIN_PATH" "$PLUGIN_BAK_PATH"
+cat "$PLUGIN_TMP_PATH" > "$PLUGIN_PATH"
 
 try cargo update
 
-try git add "$CARGO_PATH" "$CARGO_LOCK_PATH" 
+try git add "$CARGO_PATH" "$CARGO_LOCK_PATH" "$PLUGIN_PATH"
 
 try git commit -m "chore: bump to v$BUMPED" 
 
