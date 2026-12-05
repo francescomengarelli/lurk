@@ -607,10 +607,13 @@ mod tests {
         let found = find_chrome(&cfg(Some(mine.clone())), home.path(), Some(empty)).unwrap();
         assert_eq!(found, mine);
 
-        let bare = tempfile::tempdir().unwrap();
-        let e = find_chrome(&cfg(None), bare.path(), Some(empty)).unwrap_err();
-        let e = format!("{e:#}");
-        assert!(e.contains("chrome") && e.contains("config"), "{e}");
+        // macOS machines (CI included) may have Chrome in /Applications
+        if !cfg!(target_os = "macos") {
+            let bare = tempfile::tempdir().unwrap();
+            let e = find_chrome(&cfg(None), bare.path(), Some(empty)).unwrap_err();
+            let e = format!("{e:#}");
+            assert!(e.contains("chrome") && e.contains("config"), "{e}");
+        }
     }
 
     #[test]
