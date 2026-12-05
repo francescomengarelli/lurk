@@ -5,8 +5,9 @@ cleanup() {
     if [ $? -ne 0 ]; then
         [ -f "$CARGO_BAK_PATH" ] && mv "$CARGO_BAK_PATH" "$CARGO_PATH"
         [ -f "$PLUGIN_BAK_PATH" ] && mv "$PLUGIN_BAK_PATH" "$PLUGIN_PATH"
+        [ -f "$CARGO_LOCK_BAK_PATH" ] && mv "$CARGO_LOCK_BAK_PATH" "$CARGO_LOCK_PATH"
     else
-        rm -f "$CARGO_BAK_PATH" "$PLUGIN_BAK_PATH" || true
+        rm -f "$CARGO_BAK_PATH" "$PLUGIN_BAK_PATH" "$CARGO_LOCK_BAK_PATH" || true
     fi
 
     rm -f "$CARGO_TMP_PATH" "$PLUGIN_TMP_PATH" || true
@@ -54,6 +55,7 @@ if ! REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null); then
 fi
 
 CARGO_LOCK_PATH="$REPO_ROOT/Cargo.lock"
+CARGO_LOCK_BAK_PATH="$CARGO_LOCK_PATH.bak"
 
 CARGO_PATH="$REPO_ROOT/Cargo.toml"
 CARGO_TMP_PATH="$CARGO_PATH.bump.tmp"
@@ -166,6 +168,8 @@ sed "s/$PLUGIN_VERSION_RE/\1\"$BUMPED\"/" "$PLUGIN_PATH" > "$PLUGIN_TMP_PATH"
 cp "$PLUGIN_PATH" "$PLUGIN_BAK_PATH"
 cat "$PLUGIN_TMP_PATH" > "$PLUGIN_PATH"
 
+# update Cargo.lock
+cp "$CARGO_LOCK_PATH" "$CARGO_LOCK_BAK_PATH"
 try cargo update
 
 try git add "$CARGO_PATH" "$CARGO_LOCK_PATH" "$PLUGIN_PATH"
