@@ -1,0 +1,181 @@
+# lurk — design
+
+Read and search Reddit from the terminal, for a person and for their agent,
+through a real browser logged in with the person's own (burner) account.
+
+## Why a browser
+
+Measured on 2026-12-05 from a home connection:
+
+| Route | Result |
+|---|---|
+| `curl` / plain HTTP to `*.json` | 403 |
+| Headless Chromium, logged in | 403, empty page |
+| Headed Chromium, not logged in | "Prove your humanity" challenge |
+| Headed Chromium, logged in, page `https://www.reddit.com/` loaded first | thread and subreddit `.json`: **200**; `search.json`: 403 |
+| Same, search page `https://www.reddit.com/search/?q=…&type=posts` | **renders results** |
+| Same, but only `robots.txt` loaded first | `.json`: 403 |
+
+So lurk drives a **headed** Chromium on a persistent profile that the person
+logged into by hand. Threads and subreddit listings come from Reddit's own
+`.json` views fetched from inside the page; search comes from the search page
+itself.
+
+## Goals
+
+- `lurk search`, `lurk read`, `lurk sub`: compact plain text by default,
+  `--json` for structured output. Built for an agent's context: short, no
+  markup noise, predictable layout.
+- One persistent profile, logged in once with `lurk login`.
+- A config setting chooses whether the browser window is visible.
+- Fail loudly and specifically when Reddit challenges or blocks.
+
+## Non-goals
+
+- **Never bypasses Reddit's protections.** No captcha solving, no stealth
+  patches, no fingerprint spoofing, no proxies. When Reddit challenges, lurk
+  stops and tells the person to run `lurk login` and solve it themselves.
+- **No volume.** A human pace: requests are spaced (see Pace), commands fetch
+  one or two documents each, no crawling, no pagination loops.
+- No writing: no posting, voting or commenting.
+- No headless mode: it doesn't work (table above).
+
+## Commands
+
+```
+lurk search <query> [--sub <name>] [--sort relevance|top|new|comments] [--time hour|day|week|month|year|all] [--limit N] [--json]
+lurk read <target> [--top N] [--depth N] [--max-chars N] [--json]
+lurk sub <name> [--sort hot|new|top|rising] [--time …] [--limit N] [--json]
+lurk login
+lurk self-upgrade
+```
+
+Defaults: search `--sort relevance --time all --limit 10`; sub `--sort hot
+--time week --limit 10`; read `--top 20 --depth 3 --max-chars 1500`.
+`--limit` is 1–100 (Reddit's page size); search shows what one results page
+renders, which may be fewer than `--limit`.
+
+`<target>` for `read` is any of: a full post URL (`www.`, `old.`, `new.`,
+`np.`, or no subdomain; with or without trailing slash, query string or
+fragment), a path `/r/<sub>/comments/<id>/…`, or a bare post id (`1sly75z`,
+optionally `t3_` prefixed). Anything else is an error that says what lurk
+accepts. lurk fetches `/comments/<id>.json`.
+
+### Output
+
+`search` and `sub`, one post per line, then its link on the next:
+
+```
+    1↑    10💬  r/ClaudeCode  7mo  Firecrawl Reviews?
+       https://www.reddit.com/r/ClaudeCode/comments/1sly75z/
+```
+
+Unknown numbers print as `?`. Ages: `<60s` → `now`, then `Nm`, `Nh`, `Nd`
+(< 30 days), `Nmo` (< 12 months), `Ny`.
+
+`read`:
+
+```
+r/ClaudeCode · u/5pmnyc · 8mo · 3↑ · 2 comments
+Firecrawl Reviews?
+https://www.reddit.com/r/ClaudeCode/comments/1sly75z/firecrawl_reviews/
+
+<selftext, or the link URL for a link post>
+
+── comments (top 2 of 2, by Reddit's order)
+[5↑] u/Terrible-Lie-8263 · 8mo
+  I used Firecrawl for a while and ended up switching to Riveter…
+  [2↑] u/someone · 8mo
+    reply text, indented two spaces per level
+  … 4 more replies
+```
+
+Body text is trimmed of trailing whitespace, blank-line runs collapse to one,
+and any body longer than `--max-chars` is cut at a char boundary with ` […]`.
+Deleted or removed authors print `u/[deleted]`; removed bodies print as
+Reddit sends them (`[removed]`, `[deleted]`). Replies below `--depth` and
+Reddit's `more` stubs print as one `… N more replies` line.
+
+`--json` prints the same data as the normalized structs (not Reddit's raw
+JSON), pretty-printed.
+
+## Config
+
+`~/.config/lurk/config.toml`, optional; every key has a default:
+
+```toml
+window = "background"   # "background" (default) or "visible"
+chrome = "/path/to/chrome"   # default: discovered, see below
+profile = "~/.local/share/lurk/profile"
+pace_seconds = 3        # minimum gap between two Reddit requests
+```
+
+Unknown keys and bad values are errors that name the file and key.
+`--config <path>` overrides the location.
+
+- **visible**: a normal window.
+- **background**: still headed (headless is blocked), but kept out of the
+  way: the browser runs with `--class=lurk --window-position=-32000,-32000
+  --window-size=1280,900` and lurk asks CDP to minimize the window. On
+  compositors that ignore both (Hyprland), the README gives a window rule
+  that sends class `lurk` to a silent special workspace. `lurk login` is
+  always visible, whatever the setting.
+
+Chrome discovery when `chrome` is unset, first hit wins: the newest
+`~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome`, then `chromium`,
+`chromium-browser`, `google-chrome-stable`, `google-chrome` on `PATH`, then
+on macOS `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` and
+`/Applications/Chromium.app/Contents/MacOS/Chromium`. None found: an error
+that says to install Chromium or set `chrome`.
+
+## Pace
+
+Before opening the browser, every command that talks to Reddit reads
+`~/.local/state/lurk/last-request` (a Unix timestamp in milliseconds), sleeps
+until `pace_seconds` have passed since it, then writes the new time. A
+missing or garbled file, or a time in the future, means "no wait". Within
+one command the two requests (home page, then the document) are not spaced.
+Concurrent lurk runs are not coordinated beyond the profile lock.
+
+## Failures
+
+Exit codes: `0` ok, `1` any error, `3` Reddit is challenging or blocking.
+
+- **Challenge or block** (exit 3): page title contains `Prove your humanity`,
+  or body text contains `blocked by network security`, or a `.json` fetch
+  returns 403 with an HTML body. Message:
+  `lurk: reddit wants to check you're human. run \`lurk login\`, solve it in the window, then close the window.`
+- **Profile in use**: Chromium's `SingletonLock` in the profile points at a
+  live process: `lurk: the profile is open in another browser (pid N). close it and try again.`
+- **No profile yet**: the profile folder doesn't exist:
+  `lurk: you're not logged in yet. run \`lurk login\` first.`
+- **Not found**: thread `.json` 404 → `lurk: reddit has no post <id>.`;
+  subreddit 404 / redirect to search → `lurk: there's no r/<name>.`
+- **Timeouts**: page load 30 s, each fetch 20 s, whole command 90 s;
+  message names the step that timed out.
+- Error voice everywhere: lowercase, first person ("i couldn't …").
+
+## login
+
+Launches Chrome visible on the profile (creating it if missing) at
+`https://www.reddit.com/login/`, prints
+`log in to reddit in the window (solve any check), then close the window.`,
+and waits for the browser process to exit. Then it opens the profile again in
+the configured window mode, loads `https://www.reddit.com/` and fetches
+`/api/me.json`: 200 with a `name` → `logged in as u/<name>.`; any other
+non-challenge answer → `reddit loads fine, but i couldn't tell who's logged in.`;
+a challenge → the challenge error. (`/api/me.json` is untested; if it is
+403 like `search.json`, read the name from the page instead and update this
+paragraph.)
+
+## Agents
+
+A Claude plugin ships a `lurk` skill (provider-agnostic, Agent Skills spec)
+saying: for anything on Reddit use `lurk`, never web search or fetch; how to
+read the output; exit code 3 means ask the person to run `lurk login`; keep
+to a few commands per question.
+
+## Distribution
+
+Same as tally: GitHub releases built on tag push, `install.sh` and
+`lurk self-upgrade` through `https://get.mengarelli.eu/lurk`.
