@@ -366,11 +366,14 @@ impl Browser {
             return Err(anyhow::Error::new(NotFound));
         }
         let state_js = page_state_js(wait);
-        let (mut last, mut since) = (0, Instant::now());
+        let (mut last, mut since, mut empty) = (0, Instant::now(), false);
         loop {
             let state: String = self.eval(&state_js, FETCH)?;
             match PageState::parse(&state) {
-                PageState::Empty => break,
+                PageState::Empty => {
+                    empty = true;
+                    break;
+                }
                 PageState::Missing => return Err(anyhow::Error::new(NotFound)),
                 PageState::Challenge => return Err(anyhow::Error::new(Challenge)),
                 PageState::Count(n) => {
@@ -394,6 +397,8 @@ impl Browser {
         }
         self.check_challenge()?;
         let mut items: String = self.eval(js, FETCH)?;
+        // a page that says it has nothing has nothing to scroll for
+        let limit = scroll_limit(empty, limit);
         let (mut count, mut steps, mut stalls) = (item_count(&items), 0, 0);
         while should_scroll(count, limit, steps, stalls) {
             self.eval::<bool>(
@@ -434,6 +439,11 @@ const SCROLL_STEPS: usize = 5;
 /// second), and fewer than 5 scrolls are done.
 fn should_scroll(count: usize, limit: usize, steps: usize, stalls: usize) -> bool {
     count < limit && steps < SCROLL_STEPS && stalls < 2
+}
+
+/// How many items to scroll for: none when the page said it is empty.
+fn scroll_limit(empty: bool, limit: usize) -> usize {
+    if empty { 0 } else { limit }
 }
 
 /// The length of the JSON array a page script returned.
@@ -712,6 +722,11 @@ mod tests {
         assert!(!should_scroll(6, 10, 3, 2), "stopped growing");
         assert!(!should_scroll(8, 10, 5, 0), "five scrolls done");
         assert!(!should_scroll(0, 0, 0, 0), "no limit asked");
+        assert!(
+            !should_scroll(0, scroll_limit(true, 10), 0, 0),
+            "empty page"
+        );
+        assert_eq!(scroll_limit(false, 10), 10);
         assert_eq!(item_count("[1,2]"), 2);
         assert_eq!(item_count("null"), 0);
     }
