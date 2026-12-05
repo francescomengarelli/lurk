@@ -23,6 +23,12 @@ const PAGE_LOAD: Duration = Duration::from_secs(30);
 const FETCH: Duration = Duration::from_secs(20);
 const COMMAND: Duration = Duration::from_secs(90);
 
+/// Flags that decide how the profile stores cookies and whether Chrome shows
+/// its first-run UI. They must match `chromiumoxide`'s defaults (its
+/// `DEFAULT_ARGS`): `lurk login` starts Chrome without it, and cookies saved
+/// under the OS keyring there couldn't be read by the runs that use it.
+const PROFILE_FLAGS: [&str; 3] = ["password-store=basic", "use-mock-keychain", "no-first-run"];
+
 const ON_PATH: [&str; 4] = [
     "chromium",
     "chromium-browser",
@@ -417,6 +423,7 @@ async fn launch(
         .chrome_executable(exe)
         .user_data_dir(profile)
         .with_head()
+        .args(PROFILE_FLAGS)
         .viewport(None)
         .window_size(1280, 900);
     if window == Window::Background {
@@ -451,9 +458,7 @@ pub fn login(ctx: &Context) -> Result<()> {
         std::env::var_os("PATH").as_deref(),
     )?;
     let mut child = std::process::Command::new(&exe)
-        .arg(format!("--user-data-dir={}", profile.display()))
-        .arg("--window-size=1280,900")
-        .arg(format!("{HOME}/login/"))
+        .args(login_args(profile))
         .spawn()
         .with_context(|| format!("i couldn't start {}", exe.display()))?;
     println!("log in to reddit in the window (solve any check), then close the window.");
@@ -469,6 +474,17 @@ pub fn login(ctx: &Context) -> Result<()> {
         Err(_) => println!("reddit loads fine, but i couldn't tell who's logged in."),
     }
     Ok(())
+}
+
+/// The command line for `lurk login`'s plain Chrome.
+fn login_args(profile: &Path) -> Vec<String> {
+    let mut args = vec![
+        format!("--user-data-dir={}", profile.display()),
+        "--window-size=1280,900".to_string(),
+    ];
+    args.extend(PROFILE_FLAGS.iter().map(|f| format!("--{f}")));
+    args.push(format!("{HOME}/login/"));
+    args
 }
 
 /// The `name` in `/api/me.json`, which may sit under `data`.
@@ -602,6 +618,20 @@ mod tests {
         assert!(!should_scroll(0, 0, 0, 0), "no limit asked");
         assert_eq!(item_count("[1,2]"), 2);
         assert_eq!(item_count("null"), 0);
+    }
+
+    #[test]
+    fn login_stores_cookies_like_the_other_runs() {
+        let args = login_args(Path::new("/p"));
+        for flag in [
+            "--password-store=basic",
+            "--use-mock-keychain",
+            "--no-first-run",
+        ] {
+            assert!(args.iter().any(|a| a == flag), "{flag} in {args:?}");
+        }
+        assert_eq!(args[0], "--user-data-dir=/p");
+        assert_eq!(args.last().unwrap(), "https://www.reddit.com/login/");
     }
 
     #[test]
