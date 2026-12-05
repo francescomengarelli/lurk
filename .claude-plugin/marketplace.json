@@ -1,0 +1,14 @@
+{
+  "name": "lurk",
+  "owner": {
+    "name": "Francesco Mengarelli"
+  },
+  "description": "Skills for reading Reddit with lurk.",
+  "plugins": [
+    {
+      "name": "lurk",
+      "source": "./plugins/claude",
+      "description": "Read and search Reddit through lurk, a command line tool that drives a logged-in browser."
+    }
+  ]
+}
