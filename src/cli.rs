@@ -97,7 +97,6 @@ pub enum Time {
 }
 
 // Reddit's own lowercase values, used by later tasks to build URLs.
-#[allow(dead_code)]
 impl SearchSort {
     pub fn as_str(&self) -> &'static str {
         match self {
@@ -109,7 +108,6 @@ impl SearchSort {
     }
 }
 
-#[allow(dead_code)]
 impl SubSort {
     pub fn as_str(&self) -> &'static str {
         match self {
@@ -121,7 +119,6 @@ impl SubSort {
     }
 }
 
-#[allow(dead_code)]
 impl Time {
     pub fn as_str(&self) -> &'static str {
         match self {

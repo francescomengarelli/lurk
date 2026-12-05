@@ -2,6 +2,8 @@ mod cli;
 mod commands;
 mod config;
 mod context;
+mod reddit;
+mod target;
 
 use anyhow::Result;
 use clap::Parser;
