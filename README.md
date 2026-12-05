@@ -18,7 +18,7 @@ curl -fsSL https://get.mengarelli.eu/lurk | sh
 Or build from source:
 
 ```sh
-git clone git@github.com:francescomengarelli/lurk.git
+git clone https://github.com/francescomengarelli/lurk.git
 cd lurk
 cargo install --root ~/.local --path .
 ```
