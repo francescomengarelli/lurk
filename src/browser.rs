@@ -107,31 +107,81 @@ const SUB_JS: &str = include_str!("js/sub.js");
 const THREAD_JS: &str = include_str!("js/thread.js");
 
 /// How to tell a page is ready: `ready` matches, and the number of `count`
-/// matches has held still for `SETTLE`; or its text matches `empty`.
+/// matches has held still for `SETTLE`; or its text matches `missing` (the
+/// thing doesn't exist, though Reddit answers 200) or `empty` (it exists but
+/// has nothing to show). Empty patterns never match.
 struct Wait {
     ready: &'static str,
     count: &'static str,
+    missing: &'static str,
     empty: &'static str,
 }
 
+const SEARCH_TITLE: &str = r#"a[data-testid="post-title"]"#;
+
+const SEARCH_WAIT: Wait = Wait {
+    ready: SEARCH_TITLE,
+    count: SEARCH_TITLE,
+    missing: "",
+    empty: "couldn.t find any results|no results",
+};
+
+const LISTING_WAIT: Wait = Wait {
+    ready: "shreddit-post",
+    count: "shreddit-post",
+    missing: "community not found",
+    empty: "doesn.t have any posts",
+};
+
+const THREAD_WAIT: Wait = Wait {
+    ready: "shreddit-post",
+    count: "shreddit-post, shreddit-comment",
+    missing: "",
+    empty: "",
+};
+
 const SETTLE: Duration = Duration::from_secs(1);
 
-/// What a page shows so far: `challenge`, `empty`, or the number of `count`
-/// matches once `ready` matches (`0` while it is still loading).
+/// What a page shows so far: `challenge`, `missing`, `empty`, or the number
+/// of `count` matches once `ready` matches (`0` while it is still loading).
 fn page_state_js(w: &Wait) -> String {
     let q = |s: &str| serde_json::to_string(s).unwrap_or_default();
     format!(
         r#"() => {{
   const text = document.body ? document.body.innerText : '';
+  const has = (re) => re && new RegExp(re, 'i').test(text);
   if (document.title.includes('Prove your humanity') || text.includes('blocked by network security')) return 'challenge';
   if (document.querySelector({ready})) return String(document.querySelectorAll({count}).length);
-  if ({empty} && new RegExp({empty}, 'i').test(text)) return 'empty';
+  if (has({missing})) return 'missing';
+  if (has({empty})) return 'empty';
   return '0';
 }}"#,
         ready = q(w.ready),
         count = q(w.count),
+        missing = q(w.missing),
         empty = q(w.empty),
     )
+}
+
+/// What `page_state_js` answered.
+#[derive(Debug, PartialEq)]
+enum PageState {
+    Challenge,
+    Missing,
+    Empty,
+    /// How many `count` matches; `0` while still loading.
+    Count(usize),
+}
+
+impl PageState {
+    fn parse(s: &str) -> PageState {
+        match s {
+            "challenge" => PageState::Challenge,
+            "missing" => PageState::Missing,
+            "empty" => PageState::Empty,
+            n => PageState::Count(n.parse().unwrap_or(0)),
+        }
+    }
 }
 
 /// The HTTP status of the page's own document, 0 when unknown.
@@ -255,31 +305,15 @@ impl Reddit for Browser {
     }
 
     fn search_page(&mut self, path: &str, limit: usize) -> Result<String> {
-        let title = r#"a[data-testid="post-title"]"#;
-        let wait = Wait {
-            ready: title,
-            count: title,
-            empty: "couldn.t find any results|no results",
-        };
-        self.read_page(path, "the search page", &wait, SEARCH_JS, limit)
+        self.read_page(path, "the search page", &SEARCH_WAIT, SEARCH_JS, limit)
     }
 
     fn listing_page(&mut self, path: &str, limit: usize) -> Result<String> {
-        let wait = Wait {
-            ready: "shreddit-post",
-            count: "shreddit-post",
-            empty: "doesn.t have any posts|community not found",
-        };
-        self.read_page(path, "the subreddit page", &wait, SUB_JS, limit)
+        self.read_page(path, "the subreddit page", &LISTING_WAIT, SUB_JS, limit)
     }
 
     fn thread_page(&mut self, path: &str) -> Result<String> {
-        let wait = Wait {
-            ready: "shreddit-post",
-            count: "shreddit-post, shreddit-comment",
-            empty: "",
-        };
-        self.read_page(path, "the post page", &wait, THREAD_JS, 0)
+        self.read_page(path, "the post page", &THREAD_WAIT, THREAD_JS, 0)
     }
 }
 
@@ -316,11 +350,11 @@ impl Browser {
         let (mut last, mut since) = (0, Instant::now());
         loop {
             let state: String = self.eval(&state_js, FETCH)?;
-            match state.as_str() {
-                "empty" => break,
-                "challenge" => return Err(anyhow::Error::new(Challenge)),
-                n => {
-                    let n: usize = n.parse().unwrap_or(0);
+            match PageState::parse(&state) {
+                PageState::Empty => break,
+                PageState::Missing => return Err(anyhow::Error::new(NotFound)),
+                PageState::Challenge => return Err(anyhow::Error::new(Challenge)),
+                PageState::Count(n) => {
                     if n != last {
                         (last, since) = (n, Instant::now());
                     } else if n > 0 && since.elapsed() >= SETTLE {
@@ -606,6 +640,29 @@ mod tests {
 
         let e = in_step::<()>("the post page", Err(anyhow::Error::new(NotFound))).unwrap_err();
         assert!(e.chain().any(|e| e.is::<NotFound>()));
+    }
+
+    #[test]
+    fn page_states() {
+        assert_eq!(PageState::parse("challenge"), PageState::Challenge);
+        assert_eq!(PageState::parse("missing"), PageState::Missing);
+        assert_eq!(PageState::parse("empty"), PageState::Empty);
+        assert_eq!(PageState::parse("7"), PageState::Count(7));
+        assert_eq!(PageState::parse("?"), PageState::Count(0));
+    }
+
+    /// A missing subreddit answers 200 with "community not found": that is
+    /// `missing` (there's no r/<name>), not `empty` (no posts).
+    #[test]
+    fn missing_subreddit_is_not_empty() {
+        assert!(LISTING_WAIT.missing.contains("community not found"));
+        assert!(!LISTING_WAIT.empty.contains("community"));
+        let js = page_state_js(&LISTING_WAIT);
+        assert!(
+            js.contains(r#"if (has("community not found")) return 'missing';"#),
+            "{js}"
+        );
+        assert!(js.find("'missing'") < js.find("'empty'"));
     }
 
     #[test]
