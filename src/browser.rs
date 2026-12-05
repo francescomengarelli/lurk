@@ -204,14 +204,15 @@ impl Browser {
         if !profile.is_dir() {
             bail!("you're not logged in yet. run `lurk login` first.");
         }
-        check_unlocked(profile)?;
-        pace::wait(ctx)?;
-        let deadline = Instant::now() + COMMAND;
         let exe = find_chrome(
             &ctx.config,
             &ctx.paths.home,
             std::env::var_os("PATH").as_deref(),
         )?;
+        pace::wait(ctx)?;
+        // after the wait: another lurk run may have held the profile until now
+        check_unlocked(profile)?;
+        let deadline = Instant::now() + COMMAND;
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()

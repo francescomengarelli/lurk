@@ -77,3 +77,61 @@ fn missing_profile_says_to_log_in() {
         .code(1)
         .stderr(predicate::str::contains("lurk login"));
 }
+
+/// Without a chrome, lurk fails before taking its pace turn: nothing is
+/// written to the state folder. (Not on macOS, where an installed Chrome
+/// would be found and launched.)
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn missing_chrome_fails_before_pacing() {
+    let dir = tempfile::tempdir().unwrap();
+    let profile = dir.path().join("profile");
+    std::fs::create_dir(&profile).unwrap();
+    let config = dir.path().join("config.toml");
+    std::fs::write(
+        &config,
+        format!("profile = {:?}\n", profile.display().to_string()),
+    )
+    .unwrap();
+    lurk()
+        .env("HOME", dir.path())
+        .env("PATH", dir.path().join("no-bin"))
+        .arg("--config")
+        .arg(config)
+        .args(["sub", "rust"])
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains("couldn't find chrome"));
+    assert!(!dir.path().join(".local/state/lurk/last-request").exists());
+}
+
+/// The profile lock is checked after the pace turn, right before launching:
+/// a parallel run that held the profile while this one waited is caught.
+#[test]
+fn profile_lock_is_checked_after_pacing() {
+    let dir = tempfile::tempdir().unwrap();
+    let profile = dir.path().join("profile");
+    std::fs::create_dir(&profile).unwrap();
+    let me = std::process::id();
+    std::os::unix::fs::symlink(format!("host-{me}"), profile.join("SingletonLock")).unwrap();
+    let config = dir.path().join("config.toml");
+    std::fs::write(
+        &config,
+        format!(
+            "profile = {:?}\nchrome = \"/nonexistent/chrome\"\npace_seconds = 0\n",
+            profile.display().to_string()
+        ),
+    )
+    .unwrap();
+    lurk()
+        .env("HOME", dir.path())
+        .arg("--config")
+        .arg(config)
+        .args(["sub", "rust"])
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains(format!(
+            "the profile is open in another browser (pid {me})"
+        )));
+    assert!(dir.path().join(".local/state/lurk/last-request").exists());
+}
