@@ -517,16 +517,28 @@ pub fn login(ctx: &Context) -> Result<()> {
     println!("log in to reddit in the window (solve any check), then close the window.");
     child.wait().context("i lost track of the browser")?;
 
-    let mut browser = Browser::open(ctx, ctx.config.window)?;
-    match browser.json("/api/me.json") {
-        Ok(body) => match me_name(&body) {
-            Some(name) => println!("logged in as u/{name}."),
-            None => println!("reddit loads fine, but i couldn't tell who's logged in."),
-        },
-        Err(e) if e.is::<Challenge>() => return Err(e),
-        Err(_) => println!("reddit loads fine, but i couldn't tell who's logged in."),
-    }
+    let verdict = {
+        let mut browser = Browser::open(ctx, ctx.config.window)?;
+        login_verdict(browser.json("/api/me.json"))?
+    };
+    println!("{verdict}");
     Ok(())
+}
+
+const NOT_LOGGED_IN: &str = "i don't think you're logged in: reddit didn't say who you are. \
+run `lurk login` again and log in in the window.";
+
+/// What `lurk login` says about reddit's `/api/me.json` answer: who is
+/// logged in, or why it can't tell.
+fn login_verdict(me: Result<String>) -> Result<String> {
+    match me {
+        Ok(body) => match me_name(&body) {
+            Some(name) => Ok(format!("logged in as u/{name}.")),
+            None => bail!(NOT_LOGGED_IN),
+        },
+        Err(e) if e.is::<Challenge>() => Err(e),
+        Err(e) => Err(e.context("i couldn't tell who's logged in")),
+    }
 }
 
 /// The command line for `lurk login`'s plain Chrome.
@@ -716,6 +728,25 @@ mod tests {
         }
         assert_eq!(args[0], "--user-data-dir=/p");
         assert_eq!(args.last().unwrap(), "https://www.reddit.com/login/");
+    }
+
+    #[test]
+    fn login_verdicts() {
+        let v = login_verdict(Ok(r#"{"data":{"name":"bob"}}"#.into())).unwrap();
+        assert_eq!(v, "logged in as u/bob.");
+
+        let e = login_verdict(Ok("{}".into())).unwrap_err();
+        assert_eq!(e.to_string(), NOT_LOGGED_IN);
+        assert!(NOT_LOGGED_IN.contains("run `lurk login` again"));
+
+        let e = login_verdict(Err(anyhow::Error::new(Challenge))).unwrap_err();
+        assert!(e.is::<Challenge>());
+
+        let e = login_verdict(Err(anyhow!("the page didn't answer within 20 s"))).unwrap_err();
+        assert_eq!(
+            format!("{e:#}"),
+            "i couldn't tell who's logged in: the page didn't answer within 20 s"
+        );
     }
 
     #[test]
