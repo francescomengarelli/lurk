@@ -5,7 +5,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::context::Context;
 
-#[allow(dead_code)] // used from task 6
 pub fn wait(ctx: &Context) -> Result<()> {
     wait_turn(
         &ctx.paths.state.join("last-request"),

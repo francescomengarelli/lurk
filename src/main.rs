@@ -1,3 +1,5 @@
+#[allow(dead_code)] // wired in task 7
+mod browser;
 mod cli;
 mod commands;
 mod config;
