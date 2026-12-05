@@ -2,9 +2,6 @@
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use chromiumoxide::browser::BrowserConfig;
-use chromiumoxide::cdp::browser_protocol::browser::{
-    Bounds, GetWindowForTargetParams, SetWindowBoundsParams, WindowState,
-};
 use chromiumoxide::{Browser as Chrome, Page};
 use futures::StreamExt;
 use serde::Deserialize;
@@ -24,6 +21,7 @@ use crate::reddit::{Challenge, Forbidden, NotFound, Reddit};
 const HOME: &str = "https://www.reddit.com";
 const PAGE_LOAD: Duration = Duration::from_secs(30);
 const FETCH: Duration = Duration::from_secs(20);
+const COMMAND: Duration = Duration::from_secs(90);
 
 const ON_PATH: [&str; 4] = [
     "chromium",
@@ -140,6 +138,8 @@ pub struct Browser {
     chrome: Chrome,
     handler: JoinHandle<()>,
     page: Page,
+    /// When the whole command runs out of time; every step checks it.
+    deadline: Instant,
 }
 
 impl Browser {
@@ -150,6 +150,7 @@ impl Browser {
         }
         check_unlocked(profile)?;
         pace::wait(ctx)?;
+        let deadline = Instant::now() + COMMAND;
         let exe = find_chrome(
             &ctx.config,
             &ctx.paths.home,
@@ -165,6 +166,7 @@ impl Browser {
             chrome,
             handler,
             page,
+            deadline,
         };
         browser.goto(HOME, "reddit's home page")?;
         in_step("reddit's home page", browser.check_challenge())?;
@@ -175,17 +177,31 @@ impl Browser {
         self.rt.block_on(f)
     }
 
+    /// `limit`, cut to what is left of the command's 90 s.
+    fn within(&self, limit: Duration, what: &str) -> Result<Duration> {
+        let left = self.deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            bail!(
+                "the command took longer than {} s while {what}",
+                COMMAND.as_secs()
+            );
+        }
+        Ok(limit.min(left))
+    }
+
     fn goto(&self, url: &str, what: &str) -> Result<()> {
         let page = &self.page;
-        match self.block_on(async { tokio::time::timeout(PAGE_LOAD, page.goto(url)).await }) {
+        let limit = self.within(PAGE_LOAD, &format!("loading {what}"))?;
+        match self.block_on(async { tokio::time::timeout(limit, page.goto(url)).await }) {
             Ok(r) => r
                 .map(|_| ())
                 .with_context(|| format!("i couldn't load {what}")),
-            Err(_) => bail!("i couldn't load {what} within {} s", PAGE_LOAD.as_secs()),
+            Err(_) => bail!("i couldn't load {what} within {} s", limit.as_secs().max(1)),
         }
     }
 
     fn eval<T: serde::de::DeserializeOwned>(&self, js: &str, timeout: Duration) -> Result<T> {
+        let timeout = self.within(timeout, "waiting for the page")?;
         let run = async {
             let r = tokio::time::timeout(timeout, self.page.evaluate_function(js)).await;
             r.map_err(|_| anyhow!("the page didn't answer within {} s", timeout.as_secs()))?
@@ -319,8 +335,8 @@ impl Browser {
         }
         self.check_challenge()?;
         let mut items: String = self.eval(js, FETCH)?;
-        let (mut count, mut last, mut steps) = (item_count(&items), 0, 0);
-        while should_scroll(count, last, limit, steps) {
+        let (mut count, mut steps, mut stalls) = (item_count(&items), 0, 0);
+        while should_scroll(count, limit, steps, stalls) {
             self.eval::<bool>(
                 "() => { window.scrollBy(0, window.innerHeight); return true; }",
                 FETCH,
@@ -328,7 +344,10 @@ impl Browser {
             self.block_on(async { tokio::time::sleep(SCROLL_WAIT).await });
             self.check_challenge()?;
             items = self.eval(js, FETCH)?;
-            (last, count, steps) = (count, item_count(&items), steps + 1);
+            let before = count;
+            count = item_count(&items);
+            steps += 1;
+            stalls = if count > before { 0 } else { stalls + 1 };
         }
         Ok(items)
     }
@@ -351,10 +370,11 @@ fn in_step<T>(what: &str, r: Result<T>) -> Result<T> {
 const SCROLL_WAIT: Duration = Duration::from_secs(1);
 const SCROLL_STEPS: usize = 5;
 
-/// Scroll again while there are fewer than `limit` items, the last scroll
-/// brought more (or there was none yet), and fewer than 5 scrolls are done.
-fn should_scroll(count: usize, last: usize, limit: usize, steps: usize) -> bool {
-    count < limit && steps < SCROLL_STEPS && (steps == 0 || count > last)
+/// Scroll again while there are fewer than `limit` items, the last two
+/// scrolls didn't both come back empty (Reddit's feed can load slower than a
+/// second), and fewer than 5 scrolls are done.
+fn should_scroll(count: usize, limit: usize, steps: usize, stalls: usize) -> bool {
+    count < limit && steps < SCROLL_STEPS && stalls < 2
 }
 
 /// The length of the JSON array a page script returned.
@@ -415,21 +435,7 @@ async fn launch(
         .new_page("about:blank")
         .await
         .context("i couldn't open a tab")?;
-    if window == Window::Background {
-        // compositors may ignore this; the README covers Hyprland
-        let _ = minimize(&page).await;
-    }
     Ok((chrome, handler, page))
-}
-
-async fn minimize(page: &Page) -> Result<()> {
-    let win = page.execute(GetWindowForTargetParams::default()).await?;
-    let bounds = Bounds::builder()
-        .window_state(WindowState::Minimized)
-        .build();
-    page.execute(SetWindowBoundsParams::new(win.window_id, bounds))
-        .await?;
-    Ok(())
 }
 
 /// `lurk login`: a plain visible Chrome on the profile at the login page;
@@ -588,11 +594,11 @@ mod tests {
 
     #[test]
     fn scroll_stop_rule() {
-        assert!(should_scroll(3, 0, 10, 0));
-        assert!(should_scroll(6, 3, 10, 1));
-        assert!(!should_scroll(10, 6, 10, 2), "reached the limit");
-        assert!(!should_scroll(6, 6, 10, 2), "stopped growing");
-        assert!(!should_scroll(8, 7, 10, 5), "five scrolls done");
+        assert!(should_scroll(3, 10, 0, 0));
+        assert!(should_scroll(6, 10, 2, 1), "one empty scroll is tolerated");
+        assert!(!should_scroll(10, 10, 2, 0), "reached the limit");
+        assert!(!should_scroll(6, 10, 3, 2), "stopped growing");
+        assert!(!should_scroll(8, 10, 5, 0), "five scrolls done");
         assert!(!should_scroll(0, 0, 0, 0), "no limit asked");
         assert_eq!(item_count("[1,2]"), 2);
         assert_eq!(item_count("null"), 0);
@@ -607,86 +613,5 @@ mod tests {
         );
         assert_eq!(me_name(r#"{"kind":"t2"}"#), None);
         assert_eq!(me_name("<html>"), None);
-    }
-}
-
-/// Temporary: drives `Browser` directly until task 7 wires the commands
-/// (then `tests/live.rs` covers it). Run by hand:
-/// `cargo test --bin lurk live_ -- --ignored --test-threads=1 --nocapture`,
-/// with `LURK_LIVE_WINDOW=visible` for the visible mode.
-#[cfg(test)]
-mod live {
-    use super::*;
-    use crate::cli::{SearchSort, SubSort, Time};
-    use crate::config::Paths;
-    use crate::model::{parse_search_items, parse_thread};
-    use crate::reddit::{listing_page_path, search_page_path, thread};
-
-    const VIEWPORT_JS: &str =
-        "() => `${innerWidth}x${innerHeight} (window ${outerWidth}x${outerHeight})`";
-
-    #[test]
-    #[ignore]
-    fn live_browser_direct() {
-        let home = dirs::home_dir().unwrap();
-        let tmp = tempfile::tempdir().unwrap();
-        let window = match std::env::var("LURK_LIVE_WINDOW").as_deref() {
-            Ok("visible") => Window::Visible,
-            _ => Window::Background,
-        };
-        let mut config = Config {
-            window,
-            chrome: None,
-            profile: home.join(".local/share/playwright-profiles/reddit"),
-            pace_seconds: 10,
-        };
-        config.chrome = Some(find_chrome(&config, &home, None).unwrap());
-        let ctx = Context {
-            paths: Paths::from_home(tmp.path(), None),
-            config,
-        };
-        let mut b = Browser::open(&ctx, window).unwrap();
-
-        let t = parse_thread(&thread(&mut b, "1sly75z", 3).unwrap()).unwrap();
-        println!(
-            "thread: {:?}, {} top comments",
-            t.post.title,
-            t.comments.len()
-        );
-
-        let sub = listing_page_path("LocalLLaMA", SubSort::Hot, Time::Week);
-        let started = Instant::now();
-        let subs = parse_search_items(&b.listing_page(&sub, 10).unwrap()).unwrap();
-        println!(
-            "sub: {} posts in {:?}, tenth {:?}",
-            subs.len(),
-            started.elapsed(),
-            subs.get(9)
-        );
-        println!(
-            "viewport: {}",
-            b.eval::<String>(VIEWPORT_JS, FETCH).unwrap()
-        );
-
-        let path = search_page_path("firecrawl", None, SearchSort::Relevance, Time::All);
-        let started = Instant::now();
-        let posts = parse_search_items(&b.search_page(&path, 10).unwrap()).unwrap();
-        println!(
-            "search: {} items in {:?}, last {:?}",
-            posts.len(),
-            started.elapsed(),
-            posts.last()
-        );
-
-        match b.json("/api/me.json") {
-            Ok(body) => println!(
-                "me: 200, name {:?}, body {}",
-                me_name(&body),
-                body.chars().take(120).collect::<String>()
-            ),
-            Err(e) => println!("me: {e:#}"),
-        }
-        assert!(subs.len() >= 10);
-        assert!(!posts.is_empty());
     }
 }

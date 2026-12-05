@@ -2,8 +2,6 @@ use anyhow::{Context, Result};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
-// Fields are read by the commands of later tasks.
-#[allow(dead_code)]
 pub struct Paths {
     pub home: PathBuf,
     pub config: PathBuf,
@@ -48,8 +46,6 @@ impl Default for Raw {
     }
 }
 
-// Fields are read by the commands of later tasks.
-#[allow(dead_code)]
 #[derive(Debug)]
 pub struct Config {
     pub window: Window,

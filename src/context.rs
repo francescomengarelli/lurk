@@ -3,8 +3,6 @@ use std::path::PathBuf;
 
 use crate::config::{self, Config, Paths};
 
-// Fields are read by the commands of later tasks.
-#[allow(dead_code)]
 pub struct Context {
     pub paths: Paths,
     pub config: Config,

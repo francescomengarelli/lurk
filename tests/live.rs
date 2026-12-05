@@ -27,7 +27,7 @@ fn lurk(args: &[&str]) -> String {
     std::fs::write(
         &config,
         format!(
-            "profile = {:?}\npace_seconds = 10\n",
+            "profile = {:?}\npace_seconds = 10\nwindow = \"background\"\n",
             profile.display().to_string()
         ),
     )
@@ -49,6 +49,12 @@ fn lurk(args: &[&str]) -> String {
     stdout
 }
 
+fn links(out: &str) -> usize {
+    out.lines()
+        .filter(|l| l.contains("https://www.reddit.com/"))
+        .count()
+}
+
 #[test]
 #[ignore]
 fn live_read() {
@@ -58,18 +64,15 @@ fn live_read() {
 #[test]
 #[ignore]
 fn live_sub() {
-    let out = lurk(&["sub", "LocalLLaMA", "--limit", "3"]);
-    let posts = out
-        .lines()
-        .filter(|l| l.contains("https://www.reddit.com/"))
-        .count();
-    assert_eq!(posts, 3, "{out}");
+    let out = lurk(&["sub", "LocalLLaMA", "--limit", "10"]);
+    assert_eq!(links(&out), 10, "{out}");
 }
 
 #[test]
 #[ignore]
 fn live_search() {
-    assert!(lurk(&["search", "firecrawl", "--limit", "5"]).contains("r/"));
+    let out = lurk(&["search", "firecrawl", "--limit", "10"]);
+    assert!(links(&out) >= 5, "{out}");
 }
 
 #[test]

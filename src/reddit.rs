@@ -6,7 +6,6 @@ use crate::cli::{SearchSort, SubSort, Time};
 /// Where Reddit documents come from: the browser, or a fake in tests.
 /// Paths start with `/`; the page methods return `parse_search_items` JSON,
 /// `thread_page` returns Reddit-shaped thread JSON for `parse_thread`.
-#[allow(dead_code)] // used from task 7
 pub trait Reddit {
     /// The body of a `.json` view.
     fn json(&mut self, path: &str) -> Result<String>;
@@ -20,7 +19,6 @@ pub trait Reddit {
 
 /// Thread JSON for post `id`: the `.json` view, or the post page when
 /// Reddit refuses the `.json` view.
-#[allow(dead_code)] // used from task 7
 pub fn thread(reddit: &mut dyn Reddit, id: &str, depth: usize) -> Result<String> {
     match reddit.json(&thread_path(id, depth)) {
         Err(e) if e.is::<Forbidden>() => reddit.thread_page(&thread_page_path(id)),
@@ -67,7 +65,6 @@ impl fmt::Display for Forbidden {
 impl std::error::Error for Forbidden {}
 
 /// Percent-encodes everything outside `A-Z a-z 0-9 - _ . ~`.
-#[allow(dead_code)] // used from task 7
 pub fn encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -80,7 +77,6 @@ pub fn encode(s: &str) -> String {
     out
 }
 
-#[allow(dead_code)] // used from task 7
 pub fn thread_path(id: &str, depth: usize) -> String {
     format!(
         "/comments/{id}.json?raw_json=1&limit=200&depth={}",
@@ -88,12 +84,10 @@ pub fn thread_path(id: &str, depth: usize) -> String {
     )
 }
 
-#[allow(dead_code)] // used from task 7
 pub fn thread_page_path(id: &str) -> String {
     format!("/comments/{id}/")
 }
 
-#[allow(dead_code)] // used from task 7
 pub fn listing_page_path(sub: &str, sort: SubSort, time: Time) -> String {
     let mut path = format!("/r/{sub}/{}/", sort.as_str());
     if matches!(sort, SubSort::Top) {
@@ -102,7 +96,6 @@ pub fn listing_page_path(sub: &str, sort: SubSort, time: Time) -> String {
     path
 }
 
-#[allow(dead_code)] // used from task 7
 pub fn search_page_path(query: &str, sub: Option<&str>, sort: SearchSort, time: Time) -> String {
     let q = encode(query);
     let (sort, time) = (sort.as_str(), time.as_str());
@@ -117,6 +110,7 @@ pub fn search_page_path(query: &str, sub: Option<&str>, sort: SearchSort, time: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fake::{FakeReddit, Kind};
 
     #[test]
     fn encode_query() {
@@ -148,52 +142,25 @@ mod tests {
         );
     }
 
-    /// Answers `.json` with `json`, pages with `"page:<path>"`.
-    struct Fake {
-        json: fn() -> Result<String>,
-        asked: Vec<String>,
-    }
-
-    impl Reddit for Fake {
-        fn json(&mut self, path: &str) -> Result<String> {
-            self.asked.push(path.to_string());
-            (self.json)()
-        }
-        fn search_page(&mut self, path: &str, _limit: usize) -> Result<String> {
-            Ok(format!("page:{path}"))
-        }
-        fn listing_page(&mut self, path: &str, _limit: usize) -> Result<String> {
-            Ok(format!("page:{path}"))
-        }
-        fn thread_page(&mut self, path: &str) -> Result<String> {
-            self.asked.push(path.to_string());
-            Ok(format!("page:{path}"))
-        }
+    fn fake(json: Result<String, Kind>) -> FakeReddit {
+        let mut f = FakeReddit::new();
+        f.json.insert(thread_path("abc", 3), json);
+        f.thread_page = Ok("page".into());
+        f
     }
 
     #[test]
     fn thread_falls_back_to_the_page_on_403_only() {
-        let mut ok = Fake {
-            json: || Ok("json".into()),
-            asked: vec![],
-        };
+        let mut ok = fake(Ok("json".into()));
         assert_eq!(thread(&mut ok, "abc", 3).unwrap(), "json");
-        assert_eq!(ok.asked.len(), 1);
+        assert_eq!(ok.calls.len(), 1);
 
-        let mut refused = Fake {
-            json: || Err(anyhow::Error::new(Forbidden)),
-            asked: vec![],
-        };
-        assert_eq!(
-            thread(&mut refused, "abc", 3).unwrap(),
-            "page:/comments/abc/"
-        );
+        let mut refused = fake(Err(Kind::Forbidden));
+        assert_eq!(thread(&mut refused, "abc", 3).unwrap(), "page");
+        assert_eq!(refused.calls.last().unwrap(), "/comments/abc/");
 
-        let mut missing = Fake {
-            json: || Err(anyhow::Error::new(NotFound)),
-            asked: vec![],
-        };
+        let mut missing = fake(Err(Kind::NotFound));
         assert!(thread(&mut missing, "abc", 3).unwrap_err().is::<NotFound>());
-        assert_eq!(missing.asked.len(), 1);
+        assert_eq!(missing.calls.len(), 1);
     }
 }

@@ -1,7 +1,6 @@
 use anyhow::{Result, bail};
 
 /// Turns a post link, path or bare id into a lowercase base36 post id.
-#[allow(dead_code)] // used from task 7
 pub fn post_id(target: &str) -> Result<String> {
     let input = target.trim();
     if let Some(id) = bare_id(input).or_else(|| id_from_link(input)) {
@@ -50,7 +49,6 @@ fn id_from_link(s: &str) -> Option<String> {
 }
 
 /// Accepts `x`, `r/x` and `/r/x/`; returns the bare name with its case kept.
-#[allow(dead_code)] // used from task 7
 pub fn subreddit(name: &str) -> Result<String> {
     let trimmed = name.trim().trim_matches('/');
     let bare = trimmed.strip_prefix("r/").unwrap_or(trimmed);

@@ -1,48 +1,7 @@
-//! One function per command. Stubs until the tasks that fill them in.
+//! One module per command. Each takes a `Reddit` and returns the text to print.
 
-use anyhow::Result;
-
-use crate::cli::{SearchSort, SubSort, Time};
-use crate::context::Context;
-
-pub fn search(
-    _ctx: &Context,
-    _query: &str,
-    _sub: Option<&str>,
-    _sort: SearchSort,
-    _time: Time,
-    _limit: u8,
-    _json: bool,
-) -> Result<()> {
-    Ok(())
-}
-
-pub fn read(
-    _ctx: &Context,
-    _target: &str,
-    _top: usize,
-    _depth: usize,
-    _max_chars: usize,
-    _json: bool,
-) -> Result<()> {
-    Ok(())
-}
-
-pub fn sub(
-    _ctx: &Context,
-    _name: &str,
-    _sort: SubSort,
-    _time: Time,
-    _limit: u8,
-    _json: bool,
-) -> Result<()> {
-    Ok(())
-}
-
-pub fn login(_ctx: &Context) -> Result<()> {
-    Ok(())
-}
-
-pub fn self_upgrade() -> Result<()> {
-    Ok(())
-}
+pub mod login;
+pub mod read;
+pub mod search;
+pub mod self_upgrade;
+pub mod sub;

@@ -6,7 +6,6 @@ use serde::Serialize;
 /// Tidies `s` for compact output: trailing whitespace per line goes, runs of
 /// blank lines become one, the ends are trimmed, and it is cut to `max`
 /// characters (not bytes) with ` […]` appended when cut.
-#[allow(dead_code)] // used from task 7
 pub fn clip(s: &str, max: usize) -> String {
     let mut out = String::new();
     let mut blank = false;
@@ -33,7 +32,6 @@ pub fn clip(s: &str, max: usize) -> String {
 }
 
 /// Compact age of `t` as seen from `now`; `?` when unknown.
-#[allow(dead_code)] // used from task 7
 pub fn age(t: Option<Timestamp>, now: Timestamp) -> String {
     let Some(t) = t else {
         return "?".into();
@@ -55,7 +53,6 @@ fn num<T: std::fmt::Display>(n: Option<T>) -> String {
 }
 
 /// One post per line, its link on the next.
-#[allow(dead_code)] // used from task 7
 pub fn posts(posts: &[Post], now: Timestamp) -> String {
     if posts.is_empty() {
         return "no posts.\n".into();
@@ -109,7 +106,6 @@ fn comment(c: &Comment, level: usize, now: Timestamp, out: &mut String) {
 }
 
 /// A post with its comment tree, as `lurk read` prints it.
-#[allow(dead_code)] // used from task 7
 pub fn thread(t: &Thread, now: Timestamp) -> String {
     let p = &t.post;
     let mut out = format!(
@@ -145,7 +141,6 @@ pub fn thread(t: &Thread, now: Timestamp) -> String {
 }
 
 /// Pretty-printed JSON of the normalized structs.
-#[allow(dead_code)] // used from task 7
 pub fn json<T: Serialize>(v: &T) -> Result<String> {
     Ok(serde_json::to_string_pretty(v)?)
 }

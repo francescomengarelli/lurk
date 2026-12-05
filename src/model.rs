@@ -135,6 +135,8 @@ fn posts_of(listing: RawListing) -> Result<Vec<Post>> {
         .collect()
 }
 
+/// Reddit's `.json` listing; only the tests read it now that pages are scraped.
+#[cfg(test)]
 pub fn parse_listing(json: &str) -> Result<Vec<Post>> {
     let listing: RawListing =
         serde_json::from_str(json).context("i couldn't read reddit's answer as a list of posts")?;
