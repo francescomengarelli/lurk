@@ -94,8 +94,26 @@ fn newest_playwright(dir: &Path) -> Option<PathBuf> {
 pub fn profile_lock_pid(profile: &Path) -> Option<u32> {
     let target = fs::read_link(profile.join("SingletonLock")).ok()?;
     let pid: u32 = target.to_str()?.rsplit_once('-')?.1.parse().ok()?;
-    let alive = !cfg!(target_os = "linux") || Path::new(&format!("/proc/{pid}")).exists();
-    alive.then_some(pid)
+    pid_alive(pid).then_some(pid)
+}
+
+/// `/proc/<pid>` on Linux; elsewhere `kill -0 <pid>`, which signals nothing
+/// and succeeds when the process exists (and is ours, as the lock's is).
+fn pid_alive(pid: u32) -> bool {
+    if cfg!(target_os = "linux") {
+        Path::new(&format!("/proc/{pid}")).exists()
+    } else {
+        kill_zero(pid)
+    }
+}
+
+fn kill_zero(pid: u32) -> bool {
+    std::process::Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
 }
 
 pub fn looks_challenged(title: &str, body_text: &str) -> bool {
@@ -597,6 +615,14 @@ mod tests {
         fs::remove_file(&lock).unwrap();
         std::os::unix::fs::symlink("host-999999999", &lock).unwrap();
         assert_eq!(profile_lock_pid(profile.path()), None);
+    }
+
+    #[test]
+    fn kill_zero_finds_live_pids() {
+        assert!(kill_zero(std::process::id()));
+        assert!(!kill_zero(999_999_999));
+        assert!(pid_alive(std::process::id()));
+        assert!(!pid_alive(999_999_999));
     }
 
     #[test]
