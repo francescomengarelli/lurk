@@ -1,0 +1,78 @@
+[
+  {
+    "kind": "Listing",
+    "data": {
+      "children": [
+        {
+          "kind": "t3",
+          "data": {
+            "id": "abc",
+            "title": "Hello",
+            "subreddit": "rust",
+            "author": "alice",
+            "created_utc": 1776235174.841,
+            "score": 5,
+            "num_comments": 3,
+            "permalink": "/r/rust/comments/abc/hello/",
+            "is_self": true,
+            "url": null,
+            "selftext": "body text"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "kind": "Listing",
+    "data": {
+      "children": [
+        {
+          "kind": "t1",
+          "data": {
+            "author": "bob",
+            "score": 2,
+            "created_utc": 1776297600,
+            "body": "top one",
+            "replies": {
+              "kind": "Listing",
+              "data": {
+                "children": [
+                  {
+                    "kind": "t1",
+                    "data": {
+                      "author": "carol",
+                      "score": 1,
+                      "created_utc": 1776384000,
+                      "body": "reply",
+                      "replies": {
+                        "kind": "Listing",
+                        "data": {
+                          "children": []
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "kind": "t1",
+          "data": {
+            "author": null,
+            "score": null,
+            "created_utc": null,
+            "body": "second",
+            "replies": {
+              "kind": "Listing",
+              "data": {
+                "children": []
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+]

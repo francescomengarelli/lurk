@@ -1,0 +1,113 @@
+[
+  {
+    "kind": "Listing",
+    "data": {
+      "children": [
+        {
+          "kind": "t3",
+          "data": {
+            "id": "1abc234",
+            "name": "t3_1abc234",
+            "title": "Interesting article about glass",
+            "subreddit": "glassblowing",
+            "author": "poster1",
+            "created_utc": 1796400000.0,
+            "score": 120,
+            "num_comments": 9,
+            "is_self": false,
+            "selftext": "",
+            "url": "https://example.com/glass-article",
+            "permalink": "/r/glassblowing/comments/1abc234/interesting_article_about_glass/"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "kind": "Listing",
+    "data": {
+      "children": [
+        {
+          "kind": "t1",
+          "data": {
+            "author": "alice",
+            "score": 50,
+            "created_utc": 1796400100.0,
+            "body": "Top comment with a chain below it.",
+            "replies": {
+              "kind": "Listing",
+              "data": {
+                "children": [
+                  {
+                    "kind": "t1",
+                    "data": {
+                      "author": "bob",
+                      "score": 20,
+                      "created_utc": 1796400200.0,
+                      "body": "Second level.",
+                      "replies": {
+                        "kind": "Listing",
+                        "data": {
+                          "children": [
+                            {
+                              "kind": "t1",
+                              "data": {
+                                "author": "carol",
+                                "score": 5,
+                                "created_utc": 1796400300.0,
+                                "body": "Third level.",
+                                "replies": ""
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "kind": "more",
+                    "data": { "count": 2, "children": ["x1", "x2"] }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "kind": "t1",
+          "data": {
+            "author": "[deleted]",
+            "score": 3,
+            "created_utc": 1796400400.0,
+            "body": "[removed]",
+            "replies": ""
+          }
+        },
+        {
+          "kind": "t1",
+          "data": {
+            "author": "dave",
+            "score": 2,
+            "created_utc": 1796400500.0,
+            "body": "Plain comment.",
+            "replies": ""
+          }
+        },
+        {
+          "kind": "t1",
+          "data": {
+            "author": "erin",
+            "score": 1,
+            "created_utc": 1796400600.0,
+            "body": "Another plain comment.",
+            "replies": ""
+          }
+        },
+        {
+          "kind": "more",
+          "data": { "count": 7, "children": ["a", "b", "c", "d", "e", "f", "g"] }
+        }
+      ]
+    }
+  }
+]
