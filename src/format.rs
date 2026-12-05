@@ -219,4 +219,12 @@ mod tests {
         let s = json(&ps).unwrap();
         assert!(s.contains("\n    \"id\": \"1sly75z\""));
     }
+
+    #[test]
+    fn clip_unicode() {
+        assert_eq!(clip("ciao 👋🏽 世界", 6), "ciao 👋 […]");
+        assert_eq!(clip("a\n\n\n\nb  \n", 100), "a\n\nb");
+        assert_eq!(clip("abc", 3), "abc");
+        assert_eq!(clip("abc def", 4), "abc […]");
+    }
 }
