@@ -132,7 +132,13 @@ Unknown keys and bad values are errors that name the file and key.
   --window-size=1280,900` and lurk does not minimize it (a minimized window is a hidden page, and Reddit
   stops loading more posts on scroll; measured). On
   compositors that ignore both (Hyprland), the README gives a window rule
-  that sends class `lurk` to a silent special workspace. `lurk login` is
+  that sends class `lurk` to a silent special workspace. On macOS the position is pulled
+  back onto the screen and Chrome takes the focus when it opens its first
+  window (measured on 27.3), so there it starts with `--no-startup-window` and
+  the tab is created with `newWindow`, `background` and the off-screen
+  position: behind the other windows, focus untouched, a 40-point strip left
+  on screen. A `hidden` target would leave no strip, but its page is hidden
+  and stops loading. `lurk login` is
   always visible, whatever the setting.
 
 `lurk login` starts Chrome itself rather than through `chromiumoxide`, so it
