@@ -1,6 +1,6 @@
 {
   "name": "lurk",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Read and search Reddit through lurk, a command line tool that drives a logged-in browser.",
   "author": {
     "name": "Francesco Mengarelli"

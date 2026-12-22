@@ -139,6 +139,14 @@ Headless doesn't work: reddit blocks it. lurk always runs a real window.
   --window-position=-32000,-32000`). It is not minimized: a minimized page
   stops loading more posts when scrolled.
 
+### macOS
+
+macOS doesn't let a window sit fully off screen, and Chrome comes to the front
+when it starts. So in `background` mode lurk starts Chrome without a window,
+then opens one behind your other windows, without taking the focus, pushed left
+until only a strip about 40 points wide stays on screen. A second Chrome icon
+shows in the Dock while a command runs.
+
 ### Hyprland
 
 Hyprland ignores window positions, so send the window to a silent special
