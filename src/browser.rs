@@ -2,6 +2,7 @@
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use chromiumoxide::browser::BrowserConfig;
+use chromiumoxide::cdp::browser_protocol::target::CreateTargetParams;
 use chromiumoxide::{Browser as Chrome, Page};
 use futures::StreamExt;
 use serde::Deserialize;
@@ -477,6 +478,25 @@ fn check_unlocked(profile: &Path) -> Result<()> {
     }
 }
 
+const WINDOW: (u32, u32) = (1280, 900);
+
+/// The tab of a background run on macOS. There Chrome comes to the front
+/// when it opens its own first window, and `--window-position` is pulled back
+/// onto the screen. So it starts with no window, and this one opens behind
+/// the others, without taking the focus, as far left as macOS allows: a
+/// 40-point strip stays on screen. The page still counts as visible.
+fn quiet_mac_tab() -> CreateTargetParams {
+    CreateTargetParams {
+        left: Some(-32000),
+        top: Some(-32000),
+        width: Some(WINDOW.0.into()),
+        height: Some(WINDOW.1.into()),
+        new_window: Some(true),
+        background: Some(true),
+        ..CreateTargetParams::new("about:blank")
+    }
+}
+
 async fn launch(
     exe: &Path,
     profile: &Path,
@@ -488,8 +508,11 @@ async fn launch(
         .with_head()
         .args(PROFILE_FLAGS)
         .viewport(None)
-        .window_size(1280, 900);
-    if window == Window::Background {
+        .window_size(WINDOW.0, WINDOW.1);
+    let quiet_mac = window == Window::Background && cfg!(target_os = "macos");
+    if quiet_mac {
+        config = config.arg("no-startup-window");
+    } else if window == Window::Background {
         config = config
             .arg(("class", "lurk"))
             .arg(("window-position", "-32000,-32000"));
@@ -501,8 +524,13 @@ async fn launch(
         .await
         .with_context(|| format!("i couldn't start {}", exe.display()))?;
     let handler = tokio::spawn(async move { while events.next().await.is_some() {} });
+    let tab = if quiet_mac {
+        quiet_mac_tab()
+    } else {
+        CreateTargetParams::new("about:blank")
+    };
     let page = chrome
-        .new_page("about:blank")
+        .new_page(tab)
         .await
         .context("i couldn't open a tab")?;
     Ok((chrome, handler, page))
@@ -587,6 +615,16 @@ mod tests {
     fn touch(path: &Path) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, "").unwrap();
+    }
+
+    #[test]
+    fn quiet_mac_tab_opens_behind_and_off_screen() {
+        let tab = quiet_mac_tab();
+        assert_eq!(tab.background, Some(true));
+        assert_eq!(tab.new_window, Some(true));
+        assert!(tab.left < Some(0) && tab.top < Some(0));
+        // a hidden target is a hidden page: reddit stops loading posts
+        assert_eq!(tab.hidden, None);
     }
 
     #[test]
